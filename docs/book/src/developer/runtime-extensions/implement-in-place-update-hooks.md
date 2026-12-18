@@ -345,6 +345,8 @@ MachineDeployment, template revision 3
 - The old MachineSet is not eligible for in-place updates:
   - The rollout is triggered by `spec.rollout.after`. All the Machines must be replaced in that case.
   - The MachineSet is a discarded candidate for the new MachineSet.
+- A template referenced by the old or the new MachineSet does not exist, e.g. because a GitOps tool deleted the template
+  of the old MachineSet. The request cannot be created in this case, so the Machines of the old MachineSet are replaced.
 - The new MachineSet already has all the desired replicas (`newMS.spec.replicas >= md.spec.replicas`).
   The only work left is deleting outdated Machines, so more in-place updates make no sense.
 - The deadlock breaker scales down an old MachineSet. A rollout is "stuck" when:

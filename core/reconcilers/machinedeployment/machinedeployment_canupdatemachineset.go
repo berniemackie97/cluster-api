@@ -25,6 +25,7 @@ import (
 	"time"
 
 	pkgerrors "github.com/pkg/errors"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -102,9 +103,13 @@ func (p *rolloutPlanner) canUpdateMachineSetInPlace(ctx context.Context, oldMS, 
 		return canUpdateMachineSetResult{canUpdateMachineSet: false}, err
 	}
 
-	// MachineSet cannot be updated in-place if the getTemplateObjects func was not able to get all InfraMachineTemplates.
+	// MachineSet cannot be updated in-place if the getTemplateObjects func was not able to get all templates.
+	// Note: A nil BootstrapConfigTemplate is only a missing template if bootstrap.configRef is set.
 	if templateObjects.CurrentInfraMachineTemplate == nil ||
-		templateObjects.DesiredInfraMachineTemplate == nil {
+		templateObjects.DesiredInfraMachineTemplate == nil ||
+		(templateObjects.CurrentBootstrapConfigTemplate == nil && oldMS.Spec.Template.Spec.Bootstrap.ConfigRef.IsDefined()) ||
+		(templateObjects.DesiredBootstrapConfigTemplate == nil && newMS.Spec.Template.Spec.Bootstrap.ConfigRef.IsDefined()) {
+		p.addNotef(oldMS, "in-place update is not possible because templates of MachineSet %s or %s do not exist, falling back to replace machines", oldMS.Name, newMS.Name)
 		return canUpdateMachineSetResult{canUpdateMachineSet: false}, nil
 	}
 	// MachineSet cannot be updated in-place if the BootstrapConfigTemplate is set on the oldMS but not on the newMS or vice versa.
@@ -500,28 +505,31 @@ type templateObjects struct {
 	DesiredBootstrapConfigTemplate *unstructured.Unstructured
 }
 
+// getTemplateObjects gets the templates referenced by oldMS and newMS.
+// Note: Templates that do not exist are nil in the result instead of leading to an error, because e.g. GitOps tools
+// can delete the templates of oldMS while Machines are still rolling out, and this must not block the rollout.
 func (p *rolloutPlanner) getTemplateObjects(ctx context.Context, oldMS, newMS *clusterv1.MachineSet) (*templateObjects, error) {
 	templateObjects := &templateObjects{}
 	var err error
 
 	templateObjects.CurrentInfraMachineTemplate, err = external.GetObjectFromContractVersionedRef(ctx, p.Client, oldMS.Spec.Template.Spec.InfrastructureRef, oldMS.Namespace)
-	if err != nil {
+	if err != nil && !apierrors.IsNotFound(err) {
 		return nil, pkgerrors.Wrapf(err, "failed to get %s from MachineSet %s", cmp.Or(oldMS.Spec.Template.Spec.InfrastructureRef.Kind, "InfrastructureMachineTemplate"), oldMS.Name)
 	}
 	templateObjects.DesiredInfraMachineTemplate, err = external.GetObjectFromContractVersionedRef(ctx, p.Client, newMS.Spec.Template.Spec.InfrastructureRef, newMS.Namespace)
-	if err != nil {
+	if err != nil && !apierrors.IsNotFound(err) {
 		return nil, pkgerrors.Wrapf(err, "failed to get %s from MachineSet %s", cmp.Or(newMS.Spec.Template.Spec.InfrastructureRef.Kind, "InfrastructureMachineTemplate"), newMS.Name)
 	}
 
 	if oldMS.Spec.Template.Spec.Bootstrap.ConfigRef.IsDefined() {
 		templateObjects.CurrentBootstrapConfigTemplate, err = external.GetObjectFromContractVersionedRef(ctx, p.Client, oldMS.Spec.Template.Spec.Bootstrap.ConfigRef, oldMS.Namespace)
-		if err != nil {
+		if err != nil && !apierrors.IsNotFound(err) {
 			return nil, pkgerrors.Wrapf(err, "failed to get %s from MachineSet %s", cmp.Or(oldMS.Spec.Template.Spec.Bootstrap.ConfigRef.Kind, "BootstrapConfigTemplate"), oldMS.Name)
 		}
 	}
 	if newMS.Spec.Template.Spec.Bootstrap.ConfigRef.IsDefined() {
 		templateObjects.DesiredBootstrapConfigTemplate, err = external.GetObjectFromContractVersionedRef(ctx, p.Client, newMS.Spec.Template.Spec.Bootstrap.ConfigRef, newMS.Namespace)
-		if err != nil {
+		if err != nil && !apierrors.IsNotFound(err) {
 			return nil, pkgerrors.Wrapf(err, "failed to get %s from MachineSet %s", cmp.Or(newMS.Spec.Template.Spec.Bootstrap.ConfigRef.Kind, "BootstrapConfigTemplate"), newMS.Name)
 		}
 	}

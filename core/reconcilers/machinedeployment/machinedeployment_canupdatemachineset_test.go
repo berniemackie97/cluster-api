@@ -84,6 +84,8 @@ func Test_canUpdateMachineSetInPlace(t *testing.T) {
 		newMSInfrastructureMachineTemplate *unstructured.Unstructured
 		oldMSBootstrapConfigTemplate       *unstructured.Unstructured
 		newMSBootstrapConfigTemplate       *unstructured.Unstructured
+		// deletedObjects are objects that do not exist anymore when canUpdateMachineSetInPlace is called.
+		deletedObjects []client.Object
 		// cacheEntry is an entry that already exists in the cache when canUpdateMachineSetInPlace is called.
 		cacheEntry                        *CanUpdateMachineSetCacheEntry
 		canExtensionsUpdateMachineSetFunc func(ctx context.Context, oldMS, newMS *clusterv1.MachineSet, templateObjects *templateObjects, extensionHandlers []string) (canUpdateMachineSetResult, error)
@@ -93,6 +95,7 @@ func Test_canUpdateMachineSetInPlace(t *testing.T) {
 		wantCanExtensionsUpdateMachineSetCalled bool
 		wantCanUpdateMachineSetResult           canUpdateMachineSetResult
 		wantCacheEntry                          *CanUpdateMachineSetCacheEntry
+		wantNotes                               []string
 		wantError                               bool
 		wantErrorMessage                        string
 	}{
@@ -130,6 +133,120 @@ func Test_canUpdateMachineSetInPlace(t *testing.T) {
 			newMSInfrastructureMachineTemplate: newMSInfrastructureMachineTemplate,
 			newMSBootstrapConfigTemplate:       newMSBootstrapConfigTemplate,
 			wantCanUpdateMachineSetResult:      canUpdateMachineSetResult{canUpdateMachineSet: false},
+		},
+		{
+			name:                               "Return false if the InfrastructureMachineTemplate of oldMS does not exist",
+			oldMS:                              oldMS,
+			newMS:                              newMS,
+			oldMSInfrastructureMachineTemplate: oldMSInfrastructureMachineTemplate,
+			newMSInfrastructureMachineTemplate: newMSInfrastructureMachineTemplate,
+			oldMSBootstrapConfigTemplate:       oldMSBootstrapConfigTemplate,
+			newMSBootstrapConfigTemplate:       newMSBootstrapConfigTemplate,
+			deletedObjects:                     []client.Object{oldMSInfrastructureMachineTemplate},
+			getAllExtensionsResponses: map[runtimecatalog.GroupVersionHook][]string{
+				canUpdateMachineSetGVH: {"test-update-extension"},
+			},
+			canExtensionsUpdateMachineSetFunc: func(_ context.Context, _, _ *clusterv1.MachineSet, _ *templateObjects, _ []string) (canUpdateMachineSetResult, error) {
+				return canUpdateMachineSetResult{canUpdateMachineSet: true}, nil
+			},
+			wantCanUpdateMachineSetResult: canUpdateMachineSetResult{canUpdateMachineSet: false},
+			wantNotes:                     []string{"in-place update is not possible because templates of MachineSet old-machineset or new-machineset do not exist, falling back to replace machines"},
+		},
+		{
+			name:                               "Return false if the InfrastructureMachineTemplate of newMS does not exist",
+			oldMS:                              oldMS,
+			newMS:                              newMS,
+			oldMSInfrastructureMachineTemplate: oldMSInfrastructureMachineTemplate,
+			newMSInfrastructureMachineTemplate: newMSInfrastructureMachineTemplate,
+			oldMSBootstrapConfigTemplate:       oldMSBootstrapConfigTemplate,
+			newMSBootstrapConfigTemplate:       newMSBootstrapConfigTemplate,
+			deletedObjects:                     []client.Object{newMSInfrastructureMachineTemplate},
+			getAllExtensionsResponses: map[runtimecatalog.GroupVersionHook][]string{
+				canUpdateMachineSetGVH: {"test-update-extension"},
+			},
+			canExtensionsUpdateMachineSetFunc: func(_ context.Context, _, _ *clusterv1.MachineSet, _ *templateObjects, _ []string) (canUpdateMachineSetResult, error) {
+				return canUpdateMachineSetResult{canUpdateMachineSet: true}, nil
+			},
+			wantCanUpdateMachineSetResult: canUpdateMachineSetResult{canUpdateMachineSet: false},
+			wantNotes:                     []string{"in-place update is not possible because templates of MachineSet old-machineset or new-machineset do not exist, falling back to replace machines"},
+		},
+		{
+			name:                               "Return false if the BootstrapConfigTemplate of oldMS does not exist",
+			oldMS:                              oldMS,
+			newMS:                              newMS,
+			oldMSInfrastructureMachineTemplate: oldMSInfrastructureMachineTemplate,
+			newMSInfrastructureMachineTemplate: newMSInfrastructureMachineTemplate,
+			oldMSBootstrapConfigTemplate:       oldMSBootstrapConfigTemplate,
+			newMSBootstrapConfigTemplate:       newMSBootstrapConfigTemplate,
+			deletedObjects:                     []client.Object{oldMSBootstrapConfigTemplate},
+			getAllExtensionsResponses: map[runtimecatalog.GroupVersionHook][]string{
+				canUpdateMachineSetGVH: {"test-update-extension"},
+			},
+			canExtensionsUpdateMachineSetFunc: func(_ context.Context, _, _ *clusterv1.MachineSet, _ *templateObjects, _ []string) (canUpdateMachineSetResult, error) {
+				return canUpdateMachineSetResult{canUpdateMachineSet: true}, nil
+			},
+			wantCanUpdateMachineSetResult: canUpdateMachineSetResult{canUpdateMachineSet: false},
+			wantNotes:                     []string{"in-place update is not possible because templates of MachineSet old-machineset or new-machineset do not exist, falling back to replace machines"},
+		},
+		{
+			name:                               "Return false if the BootstrapConfigTemplate of newMS does not exist",
+			oldMS:                              oldMS,
+			newMS:                              newMS,
+			oldMSInfrastructureMachineTemplate: oldMSInfrastructureMachineTemplate,
+			newMSInfrastructureMachineTemplate: newMSInfrastructureMachineTemplate,
+			oldMSBootstrapConfigTemplate:       oldMSBootstrapConfigTemplate,
+			newMSBootstrapConfigTemplate:       newMSBootstrapConfigTemplate,
+			deletedObjects:                     []client.Object{newMSBootstrapConfigTemplate},
+			getAllExtensionsResponses: map[runtimecatalog.GroupVersionHook][]string{
+				canUpdateMachineSetGVH: {"test-update-extension"},
+			},
+			canExtensionsUpdateMachineSetFunc: func(_ context.Context, _, _ *clusterv1.MachineSet, _ *templateObjects, _ []string) (canUpdateMachineSetResult, error) {
+				return canUpdateMachineSetResult{canUpdateMachineSet: true}, nil
+			},
+			wantCanUpdateMachineSetResult: canUpdateMachineSetResult{canUpdateMachineSet: false},
+			wantNotes:                     []string{"in-place update is not possible because templates of MachineSet old-machineset or new-machineset do not exist, falling back to replace machines"},
+		},
+		{
+			name:                               "Return false if the BootstrapConfigTemplates of both oldMS and newMS do not exist",
+			oldMS:                              oldMS,
+			newMS:                              newMS,
+			oldMSInfrastructureMachineTemplate: oldMSInfrastructureMachineTemplate,
+			newMSInfrastructureMachineTemplate: newMSInfrastructureMachineTemplate,
+			oldMSBootstrapConfigTemplate:       oldMSBootstrapConfigTemplate,
+			newMSBootstrapConfigTemplate:       newMSBootstrapConfigTemplate,
+			deletedObjects:                     []client.Object{oldMSBootstrapConfigTemplate, newMSBootstrapConfigTemplate},
+			getAllExtensionsResponses: map[runtimecatalog.GroupVersionHook][]string{
+				canUpdateMachineSetGVH: {"test-update-extension"},
+			},
+			canExtensionsUpdateMachineSetFunc: func(_ context.Context, _, _ *clusterv1.MachineSet, _ *templateObjects, _ []string) (canUpdateMachineSetResult, error) {
+				return canUpdateMachineSetResult{canUpdateMachineSet: true}, nil
+			},
+			wantCanUpdateMachineSetResult: canUpdateMachineSetResult{canUpdateMachineSet: false},
+			wantNotes:                     []string{"in-place update is not possible because templates of MachineSet old-machineset or new-machineset do not exist, falling back to replace machines"},
+		},
+		{
+			name:                               "Return error if the InfrastructureMachineTemplate CRD does not exist",
+			oldMS:                              oldMS,
+			newMS:                              newMS,
+			oldMSInfrastructureMachineTemplate: oldMSInfrastructureMachineTemplate,
+			newMSInfrastructureMachineTemplate: newMSInfrastructureMachineTemplate,
+			oldMSBootstrapConfigTemplate:       oldMSBootstrapConfigTemplate,
+			newMSBootstrapConfigTemplate:       newMSBootstrapConfigTemplate,
+			deletedObjects:                     []client.Object{builder.GenericInfrastructureMachineTemplateCRD},
+			wantError:                          true,
+			wantErrorMessage:                   "failed to get GenericInfrastructureMachineTemplate from MachineSet old-machineset: failed to get GVK from GK: failed to get labels for CustomResourceDefinition genericinfrastructuremachinetemplates.infrastructure.cluster.x-k8s.io: customresourcedefinitions.apiextensions.k8s.io \"genericinfrastructuremachinetemplates.infrastructure.cluster.x-k8s.io\" not found",
+		},
+		{
+			name:                               "Return error if the BootstrapConfigTemplate CRD does not exist",
+			oldMS:                              oldMS,
+			newMS:                              newMS,
+			oldMSInfrastructureMachineTemplate: oldMSInfrastructureMachineTemplate,
+			newMSInfrastructureMachineTemplate: newMSInfrastructureMachineTemplate,
+			oldMSBootstrapConfigTemplate:       oldMSBootstrapConfigTemplate,
+			newMSBootstrapConfigTemplate:       newMSBootstrapConfigTemplate,
+			deletedObjects:                     []client.Object{builder.GenericBootstrapConfigTemplateCRD},
+			wantError:                          true,
+			wantErrorMessage:                   "failed to get GenericBootstrapConfigTemplate from MachineSet old-machineset: failed to get GVK from GK: failed to get labels for CustomResourceDefinition genericbootstrapconfigtemplates.bootstrap.cluster.x-k8s.io: customresourcedefinitions.apiextensions.k8s.io \"genericbootstrapconfigtemplates.bootstrap.cluster.x-k8s.io\" not found",
 		},
 
 		// Invalid extension configuration
@@ -574,12 +691,16 @@ func Test_canUpdateMachineSetInPlace(t *testing.T) {
 			}
 
 			fakeClient := fake.NewClientBuilder().WithObjects(objs...).Build()
+			for _, obj := range tt.deletedObjects {
+				g.Expect(fakeClient.Delete(ctx, obj)).To(Succeed())
+			}
 
 			var canExtensionsUpdateMachineSetCalled bool
 			p := &rolloutPlanner{
 				RuntimeClient:            runtimeClient,
 				Client:                   fakeClient,
 				canUpdateMachineSetCache: cache.New[CanUpdateMachineSetCacheEntry](t.Context(), 30*time.Minute),
+				notes:                    map[string][]string{},
 				overrideNowFunc:          func() time.Time { return now },
 				overrideCanExtensionsUpdateMachineSet: func(ctx context.Context, oldMS, newMS *clusterv1.MachineSet, templateObjects *templateObjects, extensionHandlers []string) (canUpdateMachineSetResult, error) {
 					canExtensionsUpdateMachineSetCalled = true
@@ -598,6 +719,8 @@ func Test_canUpdateMachineSetInPlace(t *testing.T) {
 				g.Expect(err).ToNot(HaveOccurred())
 			}
 			g.Expect(res).To(BeComparableTo(tt.wantCanUpdateMachineSetResult, cmp.AllowUnexported(canUpdateMachineSetResult{})))
+
+			g.Expect(p.notes[oldMS.Name]).To(Equal(tt.wantNotes))
 
 			g.Expect(canExtensionsUpdateMachineSetCalled).To(Equal(tt.wantCanExtensionsUpdateMachineSetCalled), "canExtensionsUpdateMachineSetCalled: actual: %t expected: %t", canExtensionsUpdateMachineSetCalled, tt.wantCanExtensionsUpdateMachineSetCalled)
 
